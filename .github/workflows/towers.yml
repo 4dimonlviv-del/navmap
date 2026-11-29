@@ -1,0 +1,33 @@
+name: towers
+# Вежі України з OpenCelliD раз на місяць. Потрібен секрет OPENCELLID_TOKEN (безкоштовний ключ з opencellid.org).
+on:
+  schedule:
+    - cron: '17 3 5 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  towers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Завантажити MCC 255
+        env:
+          T: ${{ secrets.OPENCELLID_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then echo "немає секрету OPENCELLID_TOKEN -- пропускаю"; exit 0; fi
+          for u in "https://opencellid.org/ocid/downloads?token=$T&type=mcc&file=255.csv.gz" "https://opencellid.org/downloads.php?token=$T&type=mcc&file=255.csv.gz"; do
+            curl -sSL --fail -o 255.csv.gz "$u" && gzip -t 255.csv.gz && break
+            rm -f 255.csv.gz
+          done
+          [ -f 255.csv.gz ] || { echo "не вдалося завантажити (ключ? ліміт 2 завантаження на добу?)"; exit 1; }
+          python3 tools/towers.py 255.csv.gz towers.csv.gz
+      - name: Закомітити
+        run: |
+          [ -f towers.csv.gz ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add towers.csv.gz
+          git diff --cached --quiet && { echo "без змін"; exit 0; }
+          git commit -m "вежі: $(zcat towers.csv.gz | head -1 | sed 's/^# //')"
+          git push
